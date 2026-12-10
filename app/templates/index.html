@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A股因子归因 · LLM 概率观点 MVP</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+<style>
+:root{
+  --bg:#0e1116; --panel:#161b22; --panel-2:#1c222b; --line:#262d38;
+  --fg:#e6edf3; --fg-2:#9aa7b4; --fg-3:#6b7785;
+  --up:#f0453a; --down:#17a673; --flat:#c9a227;
+  --accent:#4c8dff; --warn:#e3873c; --err:#f0616d;
+  --radius:10px;
+}
+@media (prefers-color-scheme: light){
+  :root{
+    --bg:#f6f7f9; --panel:#fff; --panel-2:#f2f4f7; --line:#e2e6ec;
+    --fg:#14181d; --fg-2:#5a6673; --fg-3:#8a95a1;
+    --up:#d92d20; --down:#0f8a5f; --flat:#a67c00;
+    --accent:#1f6feb; --warn:#b4690e; --err:#c62828;
+  }
+}
+*{box-sizing:border-box}
+body{
+  margin:0;background:var(--bg);color:var(--fg);
+  font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:1360px;margin:0 auto;padding:16px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:baseline;justify-content:space-between;
+  padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:16px}
+h1{font-size:18px;margin:0;font-weight:650;letter-spacing:.2px}
+h1 small{color:var(--fg-3);font-weight:400;font-size:12px;margin-left:8px}
+h2{font-size:13px;margin:0 0 10px;color:var(--fg-2);font-weight:600;
+   text-transform:uppercase;letter-spacing:.08em}
+.badge{display:inline-block;padding:2px 8px;border-radius:20px;font-size:11px;
+  background:var(--panel-2);color:var(--fg-2);border:1px solid var(--line)}
+.badge.err{color:var(--err);border-color:var(--err)}
+.badge.ok{color:var(--down);border-color:var(--down)}
+
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+  padding:14px;margin-bottom:14px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+input[type=text],select{
+  background:var(--panel-2);border:1px solid var(--line);color:var(--fg);
+  padding:8px 10px;border-radius:8px;font-size:14px;outline:none}
+input[type=text]{width:190px}
+input[type=text]:focus,select:focus{border-color:var(--accent)}
+button{background:var(--accent);color:#fff;border:0;padding:9px 16px;border-radius:8px;
+  font-size:14px;cursor:pointer;font-weight:550}
+button:hover{filter:brightness(1.1)}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.ghost{background:transparent;color:var(--fg-2);border:1px solid var(--line)}
+button.ghost:hover{color:var(--fg);border-color:var(--fg-3);filter:none}
+
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+.g3{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+@media(max-width:980px){.g2{grid-template-columns:1fr}}
+
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13px}
+.kv dt{color:var(--fg-3);white-space:nowrap}
+.kv dd{margin:0;font-variant-numeric:tabular-nums;text-align:right}
+.pos{color:var(--up)} .neg{color:var(--down)} .nul{color:var(--fg-3)}
+
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:11px;padding:2px 8px;border-radius:6px;background:var(--panel-2);
+  border:1px solid var(--line);color:var(--fg-2)}
+.chip.err{color:var(--err);border-color:var(--err);background:rgba(240,97,109,.08)}
+.chip.warn{color:var(--warn);border-color:var(--warn)}
+
+.dir{font-size:22px;font-weight:700;letter-spacing:1px}
+.dir.看涨{color:var(--up)} .dir.看跌{color:var(--down)} .dir.震荡{color:var(--flat)}
+.bar{height:8px;border-radius:4px;background:var(--panel-2);overflow:hidden;margin:8px 0 4px}
+.bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--down),var(--flat),var(--up))}
+.bar-wrap{position:relative}
+.bar-mark{position:absolute;top:-3px;width:2px;height:14px;background:var(--fg);opacity:.85}
+ul.tight{margin:6px 0;padding-left:18px}
+ul.tight li{margin-bottom:5px;color:var(--fg-2)}
+ul.tight li b{color:var(--fg);font-weight:600}
+.note{font-size:12px;color:var(--fg-3)}
+.warnbox{border-left:3px solid var(--warn);background:rgba(227,135,60,.08);
+  padding:8px 10px;border-radius:0 6px 6px 0;margin-bottom:8px;font-size:13px;color:var(--fg-2)}
+.errbox{border-left:3px solid var(--err);background:rgba(240,97,109,.08);
+  padding:8px 10px;border-radius:0 6px 6px 0;margin-bottom:8px;font-size:13px}
+.infobox{border-left:3px solid var(--line);background:var(--panel-2);
+  padding:8px 10px;border-radius:0 6px 6px 0;margin-bottom:8px;font-size:12.5px;color:var(--fg-2)}
+
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+th{color:var(--fg-3);font-weight:550;font-size:11.5px;text-transform:uppercase;letter-spacing:.05em}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+tr:hover td{background:var(--panel-2)}
+
+#chart{width:100%;height:380px}
+.list{max-height:260px;overflow:auto}
+.item{padding:7px 0;border-bottom:1px solid var(--line);font-size:13px}
+.item:last-child{border-bottom:0}
+.item .t{color:var(--fg-3);font-size:11.5px;margin-top:2px}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid var(--fg-3);
+  border-top-color:transparent;border-radius:50%;animation:s .8s linear infinite;vertical-align:-2px}
+@keyframes s{to{transform:rotate(360deg)}}
+footer{color:var(--fg-3);font-size:12px;padding:18px 0 8px;border-top:1px solid var(--line);margin-top:8px}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>A股因子归因 · LLM 概率观点 <small>MVP v0.1</small></h1>
+  <div class="row" id="healthRow"><span class="badge">检测服务中…</span></div>
+</header>
+
+<div class="panel">
+  <div class="row">
+    <input id="code" type="text" placeholder="股票代码，如 600519" autocomplete="off">
+    <select id="horizon">
+      <option value="1">未来 1 个交易日</option>
+      <option value="5" selected>未来 5 个交易日</option>
+      <option value="10">未来 10 个交易日</option>
+    </select>
+    <button id="btnAnalyze">生成观点（调用 LLM）</button>
+    <button id="btnSnapshot" class="ghost">只取因子（不花钱）</button>
+    <button id="btnEval" class="ghost">立即结算到期预测</button>
+    <button id="btnStats" class="ghost">刷新统计</button>
+    <label class="note" style="display:flex;align-items:center;gap:4px">
+      <input type="checkbox" id="force"> 强制重跑（忽略当日缓存）
+    </label>
+    <span id="busy" class="note hidden"><span class="spin"></span> <span id="busyText"></span></span>
+  </div>
+  <div class="note" style="margin-top:8px">
+    快捷键：回车 = 只取因子，Ctrl/⌘+回车 = 生成观点。首次抓取全市场快照约需 10~20 秒，之后走 SQLite 缓存。
+  </div>
+</div>
+
+<div id="metaStrip" class="panel hidden">
+  <div class="row" style="justify-content:space-between">
+    <div class="row" id="metaChips"></div>
+    <div class="note" id="metaTiming"></div>
+  </div>
+  <div id="warningsBox" style="margin-top:10px"></div>
+</div>
+
+<div id="main" class="hidden">
+  <div class="grid g2">
+    <div class="panel">
+      <h2 id="chartTitle">K 线</h2>
+      <div id="chart"></div>
+      <div class="note" id="chartNote"></div>
+    </div>
+
+    <div class="panel" id="predPanel">
+      <div class="row" style="justify-content:space-between;align-items:center;gap:8px">
+        <h2 style="margin:0">模型观点</h2>
+        <span class="row" style="gap:6px;flex:none">
+          <button id="btnPlain" style="padding:4px 12px;font-size:12px">人话版</button>
+          <button id="btnTech" class="ghost" style="padding:4px 12px;font-size:12px">专业版</button>
+        </span>
+      </div>
+      <div id="predBody" class="note">尚未生成。</div>
+    </div>
+  </div>
+
+  <div class="grid g3">
+    <div class="panel"><h2>A · 价格 / 技术</h2><div id="fTech"></div></div>
+    <div class="panel"><h2>C · 估值 / 基本面</h2><div id="fVal"></div></div>
+    <div class="panel"><h2>B · 资金面</h2><div id="fFlow"></div></div>
+    <div class="panel"><h2>F · 行业 / 超额收益</h2><div id="fInd"></div></div>
+    <div class="panel"><h2>G · 大盘 / 宏观</h2><div id="fMkt"></div></div>
+    <div class="panel"><h2>H · 交易状态</h2><div id="fStatus"></div></div>
+    <div class="panel"><h2>D · 公司公告</h2><div id="fNotice" class="list"></div></div>
+    <div class="panel"><h2>E · 新闻舆情</h2><div id="fNews" class="list"></div></div>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>第四步 · 预测验证统计</h2>
+  <div id="statsBody" class="note">加载中…</div>
+</div>
+
+<div class="panel">
+  <h2>历史预测记录</h2>
+  <div id="histBody" class="note">加载中…</div>
+</div>
+
+<footer>
+  <div id="disclaimer"></div>
+  <div style="margin-top:6px">
+    数据来源：AKShare（东方财富 / 新浪财经 / 乐咕乐股等公开接口，可能延迟或错误）。
+    LLM 预测股价方向的能力<b>未获实证支持</b>；本工具的价值在于「结构化归因 + 概率化表达 + 可验证记录」，
+    不在于给出可交易的信号。
+  </div>
+</footer>
+
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const UP = 'var(--up)', DOWN = 'var(--down)', FLAT = 'var(--flat)';
+let chart = null;
+
+/* ---------- 小工具 ---------- */
+const isErr = (v) => v && typeof v === 'object' && v.__error__;
+function num(v, digits = 2, suffix = '') {
+  if (v === null || v === undefined || v === '' || Number.isNaN(v)) return '<span class="nul">—</span>';
+  const n = Number(v);
+  return `<span class="${n > 0 ? 'pos' : n < 0 ? 'neg' : ''}">${n.toFixed(digits)}${suffix}</span>`;
+}
+function plain(v, digits = 2, suffix = '') {
+  if (v === null || v === undefined || v === '' || Number.isNaN(v)) return '<span class="nul">—</span>';
+  return `${Number(v).toFixed(digits)}${suffix}`;
+}
+function kv(pairs) {
+  return '<dl class="kv">' + pairs.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('') + '</dl>';
+}
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c =>
+    ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function busy(on, text = '') {
+  $('busy').classList.toggle('hidden', !on);
+  $('busyText').textContent = text;
+  ['btnAnalyze','btnSnapshot','btnEval','btnStats'].forEach(id => $(id).disabled = on);
+}
+async function api(url, opts) {
+  const r = await fetch(url, opts);
+  let body = null;
+  try { body = await r.json(); } catch (e) { body = { detail: await r.text() }; }
+  if (!r.ok) {
+    const err = new Error(body?.detail || body?.reason || `HTTP ${r.status}`);
+    err.status = r.status;
+    err.body = body;          // 422(数据不足) 时仍带 snapshot，前端要渲染出来便于排查
+    throw err;
+  }
+  return body;
+}
+
+/* ---------- 健康检查 ---------- */
+async function loadHealth() {
+  try {
+    const h = await api('/health');
+    const tx = h.data_source === 'tencent';
+    $('healthRow').innerHTML =
+      `<span class="badge ${h.llm_ready ? 'ok' : 'err'}">LLM ${h.llm_ready ? esc(h.llm_model) : '未配置'}</span>` +
+      `<span class="badge ${tx ? 'err' : 'ok'}" title="${tx ? '东财 API 对境外/机房 IP 地域封锁，已自动降级' : '东财系全量因子'}">数据源 ${esc(h.data_source || '?')}</span>` +
+      `<span class="badge">预测 ${h.counts.predictions} · 已结算 ${h.counts.evaluated} · 待结算 ${h.counts.pending}</span>` +
+      `<span class="badge">DB ${esc(h.db.split('/').pop())}</span>`;
+  } catch (e) {
+    $('healthRow').innerHTML = `<span class="badge err">服务不可用：${esc(e.message)}</span>`;
+  }
+}
+
+/* ---------- 图表 ---------- */
+function drawChart(snap) {
+  const bars = snap.kline_recent || [];
+  const el = $('chart');
+  if (typeof echarts === 'undefined') {
+    el.innerHTML = '<div class="errbox">ECharts CDN 加载失败（容器内无外网？）。' +
+      '数据仍可在下方因子卡片中查看。</div>';
+    return;
+  }
+  if (!bars.length) { el.innerHTML = '<div class="note">无 K 线数据。</div>'; return; }
+
+  const dates = bars.map(b => b.date);
+  // ECharts candlestick 顺序: [open, close, low, high]
+  const ohlc = bars.map(b => [b.open, b.close, b.low, b.high]);
+  const vols = bars.map((b, i) => ({
+    value: b.volume,
+    itemStyle: { color: b.close >= b.open ? UP : DOWN, opacity: .55 }
+  }));
+
+  const closes = bars.map(b => b.close);
+  const ma = (n) => closes.map((_, i) => {
+    if (i < n - 1) return null;
+    const s = closes.slice(i - n + 1, i + 1).reduce((a, b) => a + Number(b), 0);
+    return +(s / n).toFixed(2);
+  });
+
+  if (!chart) chart = echarts.init(el, null, { renderer: 'canvas' });
+  chart.setOption({
+    animation: false,
+    backgroundColor: 'transparent',
+    legend: { data: ['K线','MA5','MA20','MA60'], textStyle: { color: '#9aa7b4' }, top: 0 },
+    tooltip: { trigger: 'axis', axisPointer: { type: 'cross' } },
+    axisPointer: { link: [{ xAxisIndex: 'all' }] },
+    grid: [
+      { left: 52, right: 16, top: 30, height: '58%' },
+      { left: 52, right: 16, top: '74%', height: '16%' }
+    ],
+    xAxis: [
+      { type: 'category', data: dates, boundaryGap: true, axisLine: { lineStyle: { color: '#3a4351' } },
+        axisLabel: { color: '#9aa7b4' }, splitLine: { show: false } },
+      { type: 'category', gridIndex: 1, data: dates, axisLabel: { show: false },
+        axisLine: { lineStyle: { color: '#3a4351' } } }
+    ],
+    yAxis: [
+      { scale: true, axisLabel: { color: '#9aa7b4' }, splitLine: { lineStyle: { color: '#20262f' } } },
+      { gridIndex: 1, scale: true, axisLabel: { show: false }, splitLine: { show: false } }
+    ],
+    dataZoom: [{ type: 'inside', xAxisIndex: [0,1], start: 30, end: 100 }],
+    series: [
+      { name: 'K线', type: 'candlestick', data: ohlc,
+        itemStyle: { color: UP, color0: DOWN, borderColor: UP, borderColor0: DOWN } },
+      { name: 'MA5', type: 'line', data: ma(5), smooth: true, showSymbol: false,
+        lineStyle: { width: 1, color: '#e3b341' } },
+      { name: 'MA20', type: 'line', data: ma(20), smooth: true, showSymbol: false,
+        lineStyle: { width: 1, color: '#4c8dff' } },
+      { name: 'MA60', type: 'line', data: ma(60), smooth: true, showSymbol: false,
+        lineStyle: { width: 1, color: '#a371f7' } },
+      { name: '成交量', type: 'bar', xAxisIndex: 1, yAxisIndex: 1, data: vols }
+    ]
+  }, true);
+  chart.resize();
+
+  const idn = snap.identity || {};
+  $('chartTitle').textContent = `${idn.name || ''} ${idn.code || ''} · ${idn.industry || '行业未知'}`;
+  // 复权口径随数据源变化（东财 hfq / 腾讯 qfq），直接读后端给的说明，别写死
+  $('chartNote').innerHTML =
+    '图表为<b>不复权真实成交价</b>（最近 ' + bars.length + ' 根）；' +
+    esc((snap.meta || {}).adjust || '技术指标基于复权价序列计算') + '，两者不可直接比价。';
+}
+
+/* ---------- 元信息条 ---------- */
+function renderMeta(snap, timing) {
+  const m = snap.meta || {}, s = snap.session || {}, st = snap.status || {};
+  const miss = m.missing || [], unavail = m.unavailable || [];
+  const isTx = m.data_source === 'tencent';
+  const chips = [
+    `<span class="chip">数据截至 <b>${esc(m.as_of_date || '—')}</b></span>`,
+    `<span class="chip">生成于 ${esc((m.generated_at||'').replace('T',' '))}</span>`,
+    `<span class="chip ${isTx ? 'warn' : ''}">数据源 ${esc(m.data_source || '—')}</span>`,
+    `<span class="chip ${s.phase === '盘中' ? 'warn' : ''}">${esc(s.phase||'—')} · ${esc(s.desc||'')}</span>`,
+    `<span class="chip">${esc(m.data_delay || '')}</span>`,
+    miss.length
+      ? `<span class="chip err">抓取失败 ${miss.length} 项：${miss.map(esc).join(', ')}</span>`
+      : `<span class="chip ok">抓取无失败</span>`
+  ];
+  // 结构性缺失不是故障，用中性色，别和抓取失败混在一起吓人
+  if (unavail.length)
+    chips.push(`<span class="chip">该源不提供 ${unavail.length} 项：${unavail.map(esc).join(', ')}</span>`);
+  if (st.warnings && st.warnings.length)
+    chips.push(`<span class="chip warn">${st.warnings.length} 条风控警告</span>`);
+  $('metaChips').innerHTML = chips.join('');
+
+  // 抓取失败（红）与结构性缺失（灰）分开渲染：前者是可以重试的故障，后者是数据源能力边界
+  const detail = Object.entries(m.missing_detail || {});
+  const unavailSet = new Set(unavail);
+  $('warningsBox').innerHTML =
+      (st.warnings || []).map(w => `<div class="warnbox">⚠ ${esc(w)}</div>`).join('')
+    + detail.filter(([k]) => !unavailSet.has(k))
+            .map(([k,v]) => `<div class="errbox"><b>${esc(k)}</b> — ${esc(v)}</div>`).join('')
+    + (unavail.length
+        ? `<div class="infobox"><b>当前数据源（${esc(m.data_source||'')}）不提供以下因子：</b><br>`
+          + detail.filter(([k]) => unavailSet.has(k))
+                  .map(([k,v]) => `· <b>${esc(k)}</b> — ${esc(v)}`).join('<br>')
+          + `<br><span class="note">这是数据源能力边界，不是故障；重试不会恢复。要拿全量因子需在境内网络运行（DATA_SOURCE=akshare）。</span></div>`
+        : '');
+
+  $('metaTiming').textContent = timing
+    ? `快照 ${timing.snapshot} ms · LLM ${timing.llm} ms`
+    : '';
+  $('metaStrip').classList.remove('hidden');
+}
+
+/* ---------- 预测卡片 ---------- */
+// 默认人话版：普通用户先看懂结论，需要核对字段的人再切专业版。
+// 人话版由后端 app/plain.py 确定性翻译（不再调 LLM），前端只负责排版。
+let VIEW = 'plain';
+let lastPred = null;
+
+function setView(v) {
+  VIEW = v;
+  $('btnPlain').classList.toggle('ghost', v !== 'plain');
+  $('btnTech').classList.toggle('ghost', v !== 'tech');
+  if (lastPred) renderPrediction(lastPred.p, lastPred.outcome, lastPred.cached, lastPred.plain);
+}
+
+function renderPlain(v) {
+  const li = (arr) => (arr && arr.length)
+    ? `<ul class="tight">${arr.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`
+    : '<div class="note">无</div>';
+  const sec = (title, body) => body ? `<h2 style="margin-top:14px">${title}</h2>${body}` : '';
+  const verdict = v['事后验证'];
+  const verdictHtml = (verdict && typeof verdict === 'object')
+    ? `<div class="${verdict['方向'] === '猜对了' ? 'infobox' : 'warnbox'}" style="margin-top:12px">
+         <b>${esc(verdict['结算日'] || '')} 实际${esc(verdict['实际涨跌'] || '')} → ${esc(verdict['方向'] || '')}</b>
+         <div class="note" style="margin-top:4px">${esc(verdict['说明'] || '')}</div></div>`
+    : `<div class="note" style="margin-top:12px">⏳ ${esc(String(verdict || ''))}</div>`;
+  return `
+    <div style="line-height:1.75">
+      <div class="row" style="justify-content:space-between;align-items:baseline;gap:8px">
+        <b style="font-size:17px">${esc(v['标题'] || '')}</b>
+        <span class="note" style="flex:none">${esc(v['基准日'] || '')} · 现价 ${esc(v['现价'] || '—')}</span>
+      </div>
+      <div class="infobox" style="margin-top:10px;font-size:15px">
+        <b>${esc(v['一句话结论'] || '')}</b>
+      </div>
+      <div style="margin-top:10px;font-size:15px">
+        预计价格落在 <b>${esc(v['预计价格区间'] || '—')}</b>
+      </div>
+      ${sec('模型怎么说', v['模型摘要'] ? `<div style="font-size:13px;color:var(--fg-2)">${esc(v['模型摘要'])}</div>` : '')}
+      ${sec('为什么这么看', li(v['支持这个判断的理由']))}
+      ${sec('需要担心什么', li(v['需要担心的地方']))}
+      ${sec('什么情况下这个判断就算错了', v['判断失效的条件'] ? `<div class="warnbox">${esc(v['判断失效的条件'])}</div>` : '')}
+      ${sec('两种可能的情形', (v['如果走强的情形'] || v['如果走弱的情形'])
+        ? `<div class="note">${v['如果走强的情形'] ? `· <b>走强</b>：${esc(v['如果走强的情形'])}<br>` : ''}${v['如果走弱的情形'] ? `· <b>走弱</b>：${esc(v['如果走弱的情形'])}` : ''}</div>` : '')}
+      ${sec('当前看不到的重要信息', li(v['当前看不到的重要信息']))}
+      ${(v['指标小词典'] && v['指标小词典'].length) ? `
+        <details style="margin-top:12px">
+          <summary class="note" style="cursor:pointer">上面这些指标是什么意思？</summary>
+          <ul class="tight">${v['指标小词典'].map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+        </details>` : ''}
+      ${verdictHtml}
+      <div class="note" style="margin-top:12px;padding-top:8px;border-top:1px solid var(--line)">
+        ${esc(v['免责'] || '')}<br>
+        ⚠ 「上涨可能性」是模型的主观估计，不是统计意义上的概率。
+      </div>
+    </div>`;
+}
+
+function renderPrediction(p, outcome, cached, plainView) {
+  lastPred = { p, outcome, cached, plain: plainView };
+  if (!p) { $('predBody').innerHTML = '<div class="note">未生成观点。</div>'; return; }
+  if (VIEW === 'plain' && plainView) { $('predBody').innerHTML = renderPlain(plainView); return; }
+  const prob = Number(p.prob_up ?? 0.5);
+  const rng = p.expected_range_pct || [];
+  const rows = [
+    ['预测窗口', `${p.horizon_days} 个交易日`],
+    ['上涨概率', `<b style="font-size:16px">${(prob*100).toFixed(0)}%</b>`],
+    ['收益区间', rng.length === 2 ? `${plain(rng[0],2,'%')} ~ ${plain(rng[1],2,'%')}` : '—'],
+    ['置信度', esc(p.confidence || '—')],
+    ['数据来源', cached ? '<span class="chip">复用当日缓存，未重复调用 LLM</span>' : '实时调用']
+  ];
+
+  const li = (arr, bold) => (arr || []).length
+    ? `<ul class="tight">${arr.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`
+    : `<div class="note">${bold || '无'}</div>`;
+
+  let out = '';
+  if (outcome && outcome.actual_ret_pct !== null && outcome.actual_ret_pct !== undefined) {
+    const hit = outcome.hit;
+    out = `<div class="${hit ? '' : ''}" style="margin-top:10px;padding:8px 10px;border-radius:8px;
+      background:var(--panel-2);border:1px solid ${hit ? 'var(--down)' : 'var(--err)'}">
+      <b>${hit ? '✓ 方向命中' : '✗ 方向未中'}</b>
+      <div class="note">结算日 ${esc(outcome.settle_date||'—')} ·
+        实际收益 ${num(outcome.actual_ret_pct,2,'%')} ·
+        Brier ${plain(outcome.brier,3)}</div></div>`;
+  } else {
+    out = `<div class="note" style="margin-top:10px">⏳ 尚未结算：需在 ${p.horizon_days} 个交易日后由定时任务回填实际收益。</div>`;
+  }
+
+  $('predBody').innerHTML = `
+    <div class="row" style="justify-content:space-between;align-items:flex-end">
+      <span class="dir ${esc(p.direction)}">${esc(p.direction)}</span>
+      <span class="badge">${esc(p.confidence||'')}置信</span>
+    </div>
+    <div class="bar-wrap">
+      <div class="bar"><i style="width:100%"></i></div>
+      <div class="bar-mark" style="left:${(prob*100).toFixed(1)}%"></div>
+    </div>
+    <div class="row note" style="justify-content:space-between">
+      <span>0% 必跌</span><span>50%</span><span>必涨 100%</span>
+    </div>
+    <div style="margin-top:10px">${kv(rows)}</div>
+    <div style="margin-top:10px;font-size:13px;color:var(--fg-2)">${esc(p.summary||'')}</div>
+    <h2 style="margin-top:14px">关键依据（可追溯）</h2>${li(p.key_drivers)}
+    <h2 style="margin-top:12px">风险</h2>${li(p.risks)}
+    <h2 style="margin-top:12px">失效条件</h2>
+    <div class="warnbox">${esc(p.invalidation||'—')}</div>
+    ${p.scenario_bull ? `<h2 style="margin-top:12px">看多情情景</h2><div class="note">${esc(p.scenario_bull)}</div>` : ''}
+    ${p.scenario_bear ? `<h2 style="margin-top:12px">看空情景</h2><div class="note">${esc(p.scenario_bear)}</div>` : ''}
+    <h2 style="margin-top:12px">数据缺口</h2>${li(p.data_gaps, '模型未声明数据缺口')}
+    ${out}
+    <div class="note" style="margin-top:12px;padding-top:8px;border-top:1px solid var(--line)">${esc(p.disclaimer||'')}</div>`;
+}
+
+/* ---------- 因子卡片 ---------- */
+function renderFactors(snap) {
+  const t = snap.technical || {}, v = snap.valuation || {}, f = snap.financial || {};
+  const fl = snap.fund_flow || {}, ip = snap.industry_perf || {}, rl = snap.relative || {};
+  const mk = snap.market || {}, st = snap.status || {}, pr = snap.price || {};
+
+  // 结构性缺失（当前数据源不提供）用中性灰，偶发抓取失败才用红色
+  const errBlock = (o) => !isErr(o) ? ''
+    : `<div class="${o.__structural__ ? 'infobox' : 'errbox'}">${esc(o.__error__)}</div>`;
+
+  $('fTech').innerHTML = errBlock(t) || kv([
+    ['数据截至', esc(t.as_of || '—')],
+    ['1 日', num(t.ret_1d_pct,2,'%')], ['5 日', num(t.ret_5d_pct,2,'%')],
+    ['20 日', num(t.ret_20d_pct,2,'%')], ['60 日', num(t.ret_60d_pct,2,'%')],
+    ['20日年化波动', plain(t.vol_20d_annual_pct,1,'%')],
+    ['MA5 / 20 / 60', `${plain(t.ma5)} / ${plain(t.ma20)} / ${plain(t.ma60)}`],
+    ['均线形态', esc(t.ma_alignment || '—')],
+    ['MA20 乖离', num(t.bias_ma20_pct,2,'%')],
+    ['RSI(14)', plain(t.rsi14,1)],
+    ['MACD 柱', num(t.macd_hist,4)], ['MACD 信号', esc(t.macd_cross||'—')],
+    ['距60日高点', num(t.drawdown_from_60d_high_pct,2,'%')],
+    ['区间位置', plain(t.pos_in_range_pct,1,'%')],
+    ['量比(5日)', plain(t.vol_ratio_5d,2)],
+    ['换手率', plain(t.turnover_pct,2,'%')],
+    ['连涨/连跌', plain(t.up_down_streak_days,0,' 天')],
+    ['现价(不复权)', plain(pr.price,2)],
+    ['复权收盘', plain(t.close_hfq,3)]
+  ]);
+
+  $('fVal').innerHTML = errBlock(v) + (isErr(v) && isErr(f) ? '' : errBlock(f)) + kv([
+    ['PE(TTM)', plain(v.pe_ttm,2)],
+    ['PE(动/静)', v.pe_dynamic == null ? '<span class="nul">—</span>'
+      : `${plain(v.pe_dynamic,2)} / ${plain(v.pe_static,2)}`],
+    ['PE 三年分位', v.pe_ttm_percentile_3y == null ? '<span class="nul">—</span>' : plain(v.pe_ttm_percentile_3y,1,'%')],
+    ['PB', plain(v.pb,2)], ['PS(TTM)', plain(v.ps_ttm,2)],
+    ['股息率', plain(v.dv_ttm_pct ?? v.dv_ratio_pct,2,'%')],
+    ['总市值', plain(v.total_mv_yi ?? (snap.identity||{}).total_mv_yi,1,' 亿')],
+    ['流通市值', plain(v.float_mv_yi ?? (snap.identity||{}).float_mv_yi,1,' 亿')],
+    ['52周高/低', v.high_52w == null ? '<span class="nul">—</span>'
+      : `${plain(v.high_52w,2)} / ${plain(v.low_52w,2)}`],
+    ['52周区间位置', v.pos_in_52w_range_pct == null ? '<span class="nul">—</span>'
+      : plain(v.pos_in_52w_range_pct,1,'%')],
+    ['报告期', esc(f.as_of || '—')],
+    ['ROE', num(f.roe_pct,2,'%')],
+    ['营收同比', num(f.revenue_yoy_pct,2,'%')],
+    ['净利同比', num(f.net_profit_yoy_pct,2,'%')],
+    ['营收', plain(f.revenue_yi,2,' 亿')],
+    ['净利', plain(f.net_profit_yi,2,' 亿')],
+    ['毛利率', plain(f.gross_margin_pct,2,'%')],
+    ['资产负债率', plain(f.debt_ratio_pct,2,'%')],
+    ['年初至今', num(pr.ret_ytd_pct,2,'%')]
+  ]);
+
+  const tr = (fl.trend_5d || []).map(x =>
+    `<div class="item">${esc(x.date)} <span style="float:right">${num(x.main_net_yi,3,' 亿')} (${num(x.main_pct,2,'%')})</span></div>`
+  ).join('');
+  $('fFlow').innerHTML = errBlock(fl) + kv([
+    ['主力净流入(1日)', num(fl.main_net_1d_yi,3,' 亿')],
+    ['主力净流入(5日)', num(fl.main_net_5d_yi,3,' 亿')],
+    ['主力净流入(10日)', num(fl.main_net_10d_yi,3,' 亿')],
+    ['主力占比(1日)', num(fl.main_pct_1d,2,'%')],
+    ['近5日流入天数', plain(fl.main_inflow_days_of_last5,0,' 天')],
+    ['超大单(1日)', num(fl.super_large_1d_yi,3,' 亿')],
+    ['大单(1日)', num(fl.large_1d_yi,3,' 亿')],
+    ['中单(1日)', num(fl.medium_1d_yi,3,' 亿')],
+    ['小单(1日)', num(fl.small_1d_yi,3,' 亿')]
+  ]) + (tr ? `<div style="margin-top:8px"><div class="note">近 5 日主力净额</div>${tr}</div>` : '');
+
+  $('fInd').innerHTML = errBlock(ip) + kv([
+    ['所属行业', esc((snap.identity||{}).industry || '—')],
+    ['匹配板块', esc(ip.board_name || '—')],
+    ['板块 1 日', num(ip.board_pct_1d,2,'%')],
+    ['板块 5 日', num(ip.board_pct_5d,2,'%')],
+    ['板块 20 日', num(ip.board_pct_20d,2,'%')],
+    ['板块成交额', plain(ip.board_turnover_yi,1,' 亿')],
+    ['领涨股', `${esc(ip.board_leader||'—')} ${num(ip.board_leader_pct,2,'%')}`],
+    ['板块涨/跌家数', `${plain(ip.board_up_count,0)} / ${plain(ip.board_down_count,0)}`],
+    ['超额 vs 行业(5日)', num(rl.excess_vs_industry_5d_pct,2,'%')],
+    ['超额 vs 行业(20日)', num(rl.excess_vs_industry_20d_pct,2,'%')],
+    ['超额 vs 沪深300(5日)', num(rl.excess_vs_hs300_5d_pct,2,'%')],
+    ['超额 vs 沪深300(20日)', num(rl.excess_vs_hs300_20d_pct,2,'%')]
+  ]);
+
+  const idx = mk.indices || {}, b = mk.breadth || {}, to = mk.turnover || {}, us = mk.us_overnight || {};
+  const idxRow = (k) => {
+    const d = idx[k];
+    if (isErr(d)) return [`<span class="note">${esc(d.__error__)}</span>`, '—', '—', '—'];
+    if (!d) return ['—', '—', '—', '—'];
+    return [plain(d.close), num(d.ret_1d_pct,2,'%'), num(d.ret_5d_pct,2,'%'), num(d.ret_20d_pct,2,'%')];
+  };
+  $('fMkt').innerHTML = errBlock(to) + errBlock(b) + `
+    <table><thead><tr><th>指数</th><th class="num">收盘</th><th class="num">1日</th><th class="num">5日</th><th class="num">20日</th></tr></thead>
+    <tbody>
+      ${['hs300','sse','szse','chinext'].map(k => `<tr><td>${esc((idx[k]||{}).name||k)}</td>
+        ${idxRow(k).slice(0,4).map(x=>`<td class="num">${x}</td>`).join('')}</tr>`).join('')}
+    </tbody></table>
+    ${kv([
+      ['两市成交额', plain(to.total_amount_yi,0,' 亿')],
+      ['量能档位', esc(to.level||'—')],
+      ['涨/跌家数', `${plain(b.up_count,0)} / ${plain(b.down_count,0)}`],
+      ['涨停/跌停', `${plain(b.limit_up_count,0)} / ${plain(b.limit_down_count,0)}`],
+      ['涨跌比', plain(b.up_down_ratio,2)],
+      ['市场情绪', esc(b.sentiment||'—')],
+      ['隔夜标普500', num((us.sp500||{}).ret_1d_pct,2,'%')],
+      ['隔夜纳斯达克', num((us.nasdaq||{}).ret_1d_pct,2,'%')]
+    ])}`;
+
+  $('fStatus').innerHTML = kv([
+    ['名称', esc(st.name||'—')],
+    ['可交易', st.tradable ? '<span class="pos">是</span>' : '<span class="neg">否</span>'],
+    ['ST / *ST', st.is_st ? '<span class="neg">是</span>' : '否'],
+    ['退市风险', st.is_delisting_risk ? '<span class="neg">是</span>' : '否'],
+    ['停牌', st.is_suspended ? '<span class="neg">疑似</span>' : '否'],
+    ['次新股', st.is_new_listing ? '<span class="neg">是(≤90日)</span>' : '否'],
+    ['今日涨停', st.limit_up_today ? '<span class="pos">是</span>' : '否'],
+    ['今日跌停', st.limit_down_today ? '<span class="neg">是</span>' : '否'],
+    ['涨跌幅限制', plain((st.limit_pct||0)*100,0,'%')],
+    ['K线滞后天数', plain(st.kline_stale_days,0,' 天')]
+  ]) + (st.warnings||[]).map(w=>`<div class="warnbox">⚠ ${esc(w)}</div>`).join('');
+
+  const ev = snap.events || {}, nw = snap.news || {};
+  $('fNotice').innerHTML = isErr(ev) ? `<div class="errbox">${esc(ev.__error__)}</div>` : `
+    <div class="note" style="margin-bottom:6px">近 ${ev.window_days} 日共 ${ev.count} 条</div>
+    ${(ev.items||[]).map(i => `<div class="item">
+      <a href="${esc(i.url||'#')}" target="_blank" rel="noopener">${esc(i.title)}</a>
+      <div class="t">${esc(i.date)} · ${esc(i.type||'')}</div></div>`).join('') || '<div class="note">无</div>'}`;
+
+  $('fNews').innerHTML = isErr(nw) ? `<div class="errbox">${esc(nw.__error__)}</div>` : `
+    <div class="note" style="margin-bottom:6px">近 ${nw.window_days} 日 ${nw.count_in_window} 条，24h 内 ${nw.count_24h} 条</div>
+    ${(nw.items||[]).map(i => `<div class="item">
+      <a href="${esc(i.url||'#')}" target="_blank" rel="noopener">${esc(i.title)}</a>
+      <div class="t">${esc(i.time)} · ${esc(i.source||'')}${i.within_24h?' · <b>24h内</b>':''}</div></div>`).join('')
+      || '<div class="note">无</div>'}`;
+}
+
+/* ---------- 统计 ---------- */
+function renderStats(s) {
+  if (!s || s.resolved === 0) {
+    $('statsBody').innerHTML = `<div class="note">${esc(s?.message || '暂无已结算的预测。')}</div>
+      <div class="note" style="margin-top:6px">当前：预测 ${s?.counts?.predictions ?? 0} 条，
+      待结算 ${s?.counts?.pending ?? 0} 条。</div>`;
+    return;
+  }
+  const m = s.model, bl = s.baselines, c = s.criteria;
+  const hitPct = (x) => x == null ? '—' : (x*100).toFixed(1) + '%';
+
+  const calRows = (s.calibration||[]).map(b => {
+    const gap = Math.abs(b.avg_prob_up - b.actual_up_rate);
+    return `<tr><td>${esc(b.bucket)}</td><td class="num">${b.n}</td>
+      <td class="num">${(b.avg_prob_up*100).toFixed(0)}%</td>
+      <td class="num">${(b.actual_up_rate*100).toFixed(0)}%</td>
+      <td class="num" style="color:${gap>0.15?'var(--err)':'var(--fg-3)'}">${(gap*100).toFixed(0)}pp</td></tr>`;
+  }).join('');
+
+  const groupTable = (rows, keyName) => !rows || !rows.length ? '' : `
+    <div style="margin-top:10px"><div class="note">按${keyName}分层</div>
+    <table><thead><tr><th>${keyName}</th><th class="num">样本</th><th class="num">命中率</th>
+      <th class="num">Brier</th><th class="num">平均实际收益</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr><td>${esc(r[Object.keys(r)[0]])}</td><td class="num">${r.n}</td>
+      <td class="num">${hitPct(r.hit_rate)}</td><td class="num">${plain(r.avg_brier,3)}</td>
+      <td class="num">${num(r.avg_actual_ret_pct,2,'%')}</td></tr>`).join('')}
+    </tbody></table></div>`;
+
+  $('statsBody').innerHTML = `
+    <div class="warnbox">结论：${esc(c.verdict||'—')}</div>
+    <table><thead><tr><th>口径</th><th class="num">样本</th><th class="num">命中率</th><th class="num">Brier</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><b>LLM 模型</b></td><td class="num">${s.resolved}</td>
+        <td class="num"><b>${hitPct(m.hit_rate)}</b></td><td class="num"><b>${plain(m.avg_brier,3)}</b></td>
+        <td class="note">平均 prob_up ${plain(m.avg_prob_up,3)}，平均实际收益 ${num(m.avg_actual_ret_pct,2,'%')}</td></tr>
+      <tr><td>基线：永远猜涨</td><td class="num">${s.resolved}</td><td class="num">${hitPct(bl.always_up.hit_rate)}</td>
+        <td class="num">${plain(bl.always_up.brier,3)}</td><td class="note">${esc(bl.always_up.note)}</td></tr>
+      <tr><td>基线：随机 50%</td><td class="num">${s.resolved}</td><td class="num">50.0%</td>
+        <td class="num">0.250</td><td class="note">${esc(bl.random_50.note)}</td></tr>
+      <tr><td>基线：纯动量(5日)</td><td class="num">${bl.momentum_5d.n}</td>
+        <td class="num">${hitPct(bl.momentum_5d.hit_rate)}</td><td class="num">—</td>
+        <td class="note">${esc(bl.momentum_5d.note)}</td></tr>
+    </tbody></table>
+    <div style="margin-top:12px" class="note">概率校准（预测概率 vs 实际上涨频率，差值越小越好）</div>
+    <table><thead><tr><th>概率分桶</th><th class="num">样本</th><th class="num">平均预测</th>
+      <th class="num">实际上涨率</th><th class="num">偏差</th></tr></thead><tbody>${calRows||'<tr><td colspan="5" class="note">无数据</td></tr>'}</tbody></table>
+    ${groupTable(s.by_direction,'方向')}
+    ${groupTable(s.by_confidence,'置信度')}
+    <div class="note" style="margin-top:10px">
+      达标线（方案第四节）：样本 ≥ 100 条时，命中率 ≥ 最优朴素基线，且 Brier &lt; 0.25。
+      达不到就迭代<b>因子和提示词</b>，不是换更大的模型。震荡命中带宽 ±${plain(s.flat_band_pct,1,'%')}。
+    </div>`;
+}
+
+/* ---------- 历史 ---------- */
+function renderHistory(d) {
+  const items = d.items || [];
+  if (!items.length) { $('histBody').innerHTML = '<div class="note">还没有预测记录。</div>'; return; }
+  $('histBody').innerHTML = `<table><thead><tr>
+    <th>ID</th><th>标的</th><th>生成时间</th><th>数据日</th><th class="num">窗口</th>
+    <th>方向</th><th class="num">prob_up</th><th>置信</th><th class="num">实际收益</th><th>结果</th></tr></thead><tbody>
+    ${items.map(r => {
+      const o = r.outcome;
+      return `<tr>
+        <td class="num">${r.id}</td>
+        <td>${esc(r.name||'')} <span class="note">${esc(r.symbol)}</span></td>
+        <td class="note">${esc((r.created_at||'').replace('T',' '))}</td>
+        <td class="note">${esc(r.as_of_date||'')}</td>
+        <td class="num">${r.horizon_days}d</td>
+        <td class="dir" style="font-size:13px">${esc(r.direction||'')}</td>
+        <td class="num">${r.prob_up==null?'—':(r.prob_up*100).toFixed(0)+'%'}</td>
+        <td>${esc(r.confidence||'')}</td>
+        <td class="num">${o?num(o.actual_ret_pct,2,'%'):'<span class="nul">待结算</span>'}</td>
+        <td>${o?(o.hit?'<span class="pos">✓ 命中</span>':'<span class="neg">✗ 未中</span>'):'—'}</td></tr>`;
+    }).join('')}</tbody></table>`;
+}
+
+/* ---------- 渲染入口 ---------- */
+function renderSnapshot(snap, timing) {
+  $('main').classList.remove('hidden');
+  renderMeta(snap, timing);
+  drawChart(snap);
+  renderFactors(snap);
+}
+
+async function loadStats() {
+  try { renderStats((await api('/api/stats')).stats); }
+  catch (e) { $('statsBody').innerHTML = `<div class="errbox">${esc(e.message)}</div>`; }
+}
+async function loadHistory() {
+  try { renderHistory(await api('/api/predictions?limit=50')); }
+  catch (e) { $('histBody').innerHTML = `<div class="errbox">${esc(e.message)}</div>`; }
+}
+
+async function doSnapshot() {
+  const code = $('code').value.trim();
+  if (!code) { $('code').focus(); return; }
+  busy(true, '抓取因子中…');
+  try {
+    const r = await api(`/api/snapshot/${encodeURIComponent(code)}?bars=60`);
+    renderSnapshot(r.snapshot, { snapshot: r.elapsed_ms, llm: 0 });
+    renderPrediction(null);
+    $('disclaimer').textContent = r.disclaimer || '';
+  } catch (e) { alert('取因子失败：' + e.message); }
+  finally { busy(false); loadHealth(); }
+}
+
+async function doAnalyze() {
+  const code = $('code').value.trim();
+  if (!code) { $('code').focus(); return; }
+  busy(true, '抓因子 + 调用 LLM，约 10~30 秒…');
+  try {
+    const r = await api('/api/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, horizon: Number($('horizon').value), force: $('force').checked })
+    });
+    renderSnapshot(r.snapshot, r.timing_ms);
+    renderPrediction(r.prediction, r.outcome, r.cached, r.plain);
+    $('disclaimer').textContent = r.disclaimer || '';
+    loadStats(); loadHistory();
+  } catch (e) {
+    // 422 = 标的不可分析（新股/停牌/K线不足），此时后端仍返回完整快照，渲染出来方便排查
+    if (e.status === 422 && e.body?.snapshot) {
+      renderSnapshot(e.body.snapshot, null);
+      $('predBody').innerHTML = `<div class="errbox"><b>数据不足，未调用 LLM。</b><br>${esc(e.body.detail||'')}</div>`;
+      alert('该标的暂不可分析：' + (e.body.detail || e.message));
+    } else {
+      alert('生成观点失败：' + e.message);
+    }
+  } finally { busy(false); loadHealth(); }
+}
+
+async function doEval() {
+  busy(true, '结算到期预测…');
+  try { const r = await api('/api/evaluate', { method: 'POST' });
+    renderStats(r.stats); loadHistory();
+    alert(`扫描 ${r.result.scanned} 条，本次结算 ${r.result.settled} 条，未到期 ${r.result.pending} 条。`);
+  } catch (e) { alert('结算失败：' + e.message); }
+  finally { busy(false); loadHealth(); }
+}
+
+/* ---------- 事件 ---------- */
+$('btnSnapshot').onclick = doSnapshot;
+$('btnAnalyze').onclick = doAnalyze;
+$('btnEval').onclick = doEval;
+$('btnStats').onclick = () => { loadStats(); loadHistory(); };
+$('btnPlain').onclick = () => setView('plain');
+$('btnTech').onclick = () => setView('tech');
+$('code').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { (e.metaKey || e.ctrlKey) ? doAnalyze() : doSnapshot(); }
+});
+window.addEventListener('resize', () => chart && chart.resize());
+
+loadHealth(); loadStats(); loadHistory();
+</script>
+</body>
+</html>

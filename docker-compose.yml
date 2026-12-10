@@ -1,0 +1,28 @@
+services:
+  app:
+    build:
+      context: .
+      args:
+        # 国内网络直连 pypi.org 只有 30~60 kB/s，一次 build 40 分钟起步。
+        # 换镜像源后是分钟级。海外/CI 环境把这行删掉即回落到官方源。
+        PIP_INDEX_URL: https://mirrors.aliyun.com/pypi/simple/
+    container_name: stock-mvp
+    # 注：akshare 的 py-mini-racer 依赖在 linux/arm64（Apple Silicon）上实测可正常
+    # 安装并导入，因此这里**不需要** platform: linux/amd64，原生 arm64 跑得更快。
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./data:/data          # SQLite 持久化，删容器不丢预测记录
+    restart: unless-stopped
+    environment:
+      - DB_PATH=/data/app.db
+      - TZ=Asia/Shanghai
+    # AKShare 抓东财/新浪，单个请求偶发挂死；给个硬超时兜底
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"

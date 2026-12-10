@@ -1,0 +1,17 @@
+# ============================================================
+# 版本锁定说明（重要）
+# AKShare 的接口签名和返回列名变动频繁，务必锁版本。
+# 升级前先跑：  pip index versions akshare
+# 升级后必须回归验证 /api/snapshot/600519 的 missing 字段是否为空。
+# ============================================================
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+akshare==1.16.98
+pandas==2.2.3
+numpy==2.2.1
+requests==2.32.3
+openai==1.59.6
+pydantic==2.10.4
+apscheduler==3.11.0
+python-dotenv==1.0.1
+tzdata==2024.2
